@@ -1,0 +1,108 @@
+{
+  "instance_id": "psf__requests-1142",
+  "system": "subagent",
+  "steps": [
+    {
+      "stage": "explore",
+      "attempt": 1,
+      "input": "Issue:\nrequests.get is ALWAYS sending content length\nHi,\n\nIt seems like that request.get always adds 'content-length' header to the request.\nI think that the right behavior is not to add this header automatically in GET requests or add the possibility to not send it.\n\nFor example http://amazon.com returns 503 for every get request that contains 'content-length' header.\n\nThanks,\n\nOren\n\n\n\n请在仓库中定位与该 issue 相关的代码。",
+      "output": "现在我已经定位到了。让我确认一下 `prepare_content_length` 方法。\n\n<LOCATIONS>\n- `requests/models.py:361-367` (`prepare_content_length` 方法) —— 该方法无条件为所有请求设置 `Content-Length` 头部，包括 GET 请求。对于 body 为 None 的请求，它设置 `Content-Length: 0`。\n- `requests/models.py:355-358` (`prepare_body` 方法中调用 `prepare_content_length` 的地方) —— 当 body 不为 stream 时，无条件调用 `prepare_content_length(body)`，没有判断 HTTP 方法是否为 GET。\n- `requests/adapters.py:157` —— 发送逻辑中通过 `chunked = not (request.body is None or 'Content-Length' in request.headers)` 判断是否分块，与 Content-Length 的设置有联动关系。\n\n</LOCATIONS>\n<SUMMARY>\nBug 根因在于 `PreparedRequest.prepare_content_length()` 方法（`requests/models.py` 第 361-367 行）无条件地为所有请求设置 `Content-Length` 头部，包括 GET 请求。当 body 为 None 时，它会设置 `Content-Length: 0`。这违反 HTTP 规范，GET 请求不应包含 Content-Length 头部（除非有 body）。修复方向：在 `prepare_body` 或 `prepare_content_length` 中，当 HTTP 方法为 GET（或 body 为 None）时，跳过设置 Content-Length 头部；或者在用户未显式提供 body 时不添加该头部。\n</SUMMARY>",
+      "ok": true,
+      "elapsed_s": 21.889172077178955,
+      "usage": {},
+      "note": "成功",
+      "error": ""
+    },
+    {
+      "stage": "code",
+      "attempt": 1,
+      "input": "Issue:\nrequests.get is ALWAYS sending content length\nHi,\n\nIt seems like that request.get always adds 'content-length' header to the request.\nI think that the right behavior is not to add this header automatically in GET requests or add the possibility to not send it.\n\nFor example http://amazon.com returns 503 for every get request that contains 'content-length' header.\n\nThanks,\n\nOren\n\n\n\nExplorer 定位结论：\n现在我已经定位到了。让我确认一下 `prepare_content_length` 方法。\n\n<LOCATIONS>\n- `requests/models.py:361-367` (`prepare_content_length` 方法) —— 该方法无条件为所有请求设置 `Content-Length` 头部，包括 GET 请求。对于 body 为 None 的请求，它设置 `Content-Length: 0`。\n- `requests/models.py:355-358` (`prepare_body` 方法中调用 `prepare_content_length` 的地方) —— 当 body 不为 stream 时，无条件调用 `prepare_content_length(body)`，没有判断 HTTP 方法是否为 GET。\n- `requests/adapters.py:157` —— 发送逻辑中通过 `chunked = not (request.body is None or 'Content-Length' in request.headers)` 判断是否分块，与 Content-Length 的设置有联动关系。\n\n</LOCATIONS>\n<SUMMARY>\nBug 根因在于 `PreparedRequest.prepare_content_length()` 方法（`requests/models.py` 第 361-367 行）无条件地为所有请求设置 `Content-Length` 头部，包括 GET 请求。当 body 为 None 时，它会设置 `Content-Length: 0`。这违反 HTTP 规范，GET 请求不应包含 Content-Length 头部（除非有 body）。修复方向：在 `prepare_body` 或 `prepare_content_length` 中，当 HTTP 方法为 GET（或 body 为 None）时，跳过设置 Content-Length 头部；或者在用户未显式提供 body 时不添加该头部。\n</SUMMARY>\n\n请实现最小修复。",
+      "output": "修改已完成且正确。以下是最终结论：\n\n<CHANGES>\n- `requests/models.py`: 在 `prepare_content_length` 方法开头增加 `if body is None: return` 守卫条件，当 body 为 None 时跳过设置 `Content-Length` 头部。同时将原来的 `elif body is not None` 简化（合并）为 `else`，因为 body 为 None 的情况已提前返回。\n</CHANGES>\n<RATIONALE>\n原代码中 `prepare_content_length` 无条件为所有请求（包括无 body 的 GET 请求）设置 `Content-Length: 0`。某些服务器（如 amazon.com）会因 GET 请求携带不必要的 `Content-Length` 头部而返回 503。修复后，当 body 为 None 时，方法直接返回，不设置 `Content-Length` 头部。这符合 HTTP 规范——GET 请求不应携带 `Content-Length` 头部（除非明确有 body）。同时，对于 POST/PUT 等有 body 的请求，`prepare_content_length` 仍会正常设置 `Content-Length`，不影响其他功能。\n</RATIONALE>",
+      "ok": true,
+      "elapsed_s": 56.91691565513611,
+      "usage": {},
+      "note": "第2次尝试成功",
+      "error": ""
+    },
+    {
+      "stage": "review",
+      "attempt": 1,
+      "input": "Issue:\nrequests.get is ALWAYS sending content length\nHi,\n\nIt seems like that request.get always adds 'content-length' header to the request.\nI think that the right behavior is not to add this header automatically in GET requests or add the possibility to not send it.\n\nFor example http://amazon.com returns 503 for every get request that contains 'content-length' header.\n\nThanks,\n\nOren\n\n\n\n待审查补丁（git diff）：\ndiff --git a/requests/models.py b/requests/models.py\nindex 99260453..302419d3 100644\n--- a/requests/models.py\n+++ b/requests/models.py\n@@ -386,12 +386,14 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):\n         self.body = body\n \n     def prepare_content_length(self, body):\n+        if body is None:\n+            return\n         self.headers['Content-Length'] = '0'\n         if hasattr(body, 'seek') and hasattr(body, 'tell'):\n             body.seek(0, 2)\n             self.headers['Content-Length'] = str(body.tell())\n             body.seek(0, 0)\n-        elif body is not None:\n+        else:\n             self.headers['Content-Length'] = str(len(body))\n \n     def prepare_auth(self, auth):\n\n\n请审查。",
+      "output": "VERDICT: REJECT\n\n理由：\n1. **未完全解决问题**: 补丁仅当 `body is None` 时跳过设置 Content-Length。但对于 GET 请求，body 通常为 None，这确实避免了发送 Content-Length。然而，问题描述的核心是“GET 请求不应自动添加 Content-Length”，而当前实现仅仅是不为 None body 的请求设置头部。如果未来有代码路径为 GET 设置了非 None body，问题仍会复现。\n\n2. **副作用风险**: 对于 body 为 None 的请求，patch 完全跳过了 Content-Length 头部设置。这可能会影响哪些依赖自动 Content-Length 传输语义的 HTTP 方法（如 POST, PUT）。尽管 RFC 7230 允许省略 Content-Length（尤其对于没有 body 的请求），但某些服务器可能依赖严格实现。这种全局性修改可能破坏那些要求 Content-Length: 0 的服务器。\n\n3. **不完整实现**: 问题提出了两种可能方案：a) 不在 GET 请求自动添加；b) 提供选项不发送。补丁只实现了方案 a 的一部分（仅针对 None body），且未实现方案 b 的选项机制。更好的做法是检查请求方法是否为 GET/HEAD/DELETE 等不应有 body 的方法。\n\n4. **代码坏味道**: 补丁在函数开头增加了一个提前返回，但未保留原有的 `'0'` 默认值逻辑。如果后续代码期望该头部始终存在，可能会引发 KeyError 或其他错误。另外，`else` 条件变更为无条件执行，这改变了原始 condition 逻辑的对称性。\n\n**具体修改建议**:\n1. 在 `prepare_content_length` 方法中，仅当请求方法为 GET/HEAD/DELETE 等不应有请求体且 body 为 None 时，跳过设置 Content-Length 头部。\n2. 添加一个可选的 `allow_no_content_length` 参数或 util 函数，让用户控制是否发送 Content-Length。\n3. 恢复对非 None body 情况下 `Content-Length: 0` 的默认设置，以确保向后兼容。\n4. 考虑在 `prepare_headers` 或请求预处理阶段统一处理 method 与 Content-Length 的语义关系。",
+      "ok": true,
+      "elapsed_s": 5.384342670440674,
+      "usage": {},
+      "note": "成功",
+      "error": ""
+    },
+    {
+      "stage": "code",
+      "attempt": 2,
+      "input": "Issue:\nrequests.get is ALWAYS sending content length\nHi,\n\nIt seems like that request.get always adds 'content-length' header to the request.\nI think that the right behavior is not to add this header automatically in GET requests or add the possibility to not send it.\n\nFor example http://amazon.com returns 503 for every get request that contains 'content-length' header.\n\nThanks,\n\nOren\n\n\n\nExplorer 定位结论：\n现在我已经定位到了。让我确认一下 `prepare_content_length` 方法。\n\n<LOCATIONS>\n- `requests/models.py:361-367` (`prepare_content_length` 方法) —— 该方法无条件为所有请求设置 `Content-Length` 头部，包括 GET 请求。对于 body 为 None 的请求，它设置 `Content-Length: 0`。\n- `requests/models.py:355-358` (`prepare_body` 方法中调用 `prepare_content_length` 的地方) —— 当 body 不为 stream 时，无条件调用 `prepare_content_length(body)`，没有判断 HTTP 方法是否为 GET。\n- `requests/adapters.py:157` —— 发送逻辑中通过 `chunked = not (request.body is None or 'Content-Length' in request.headers)` 判断是否分块，与 Content-Length 的设置有联动关系。\n\n</LOCATIONS>\n<SUMMARY>\nBug 根因在于 `PreparedRequest.prepare_content_length()` 方法（`requests/models.py` 第 361-367 行）无条件地为所有请求设置 `Content-Length` 头部，包括 GET 请求。当 body 为 None 时，它会设置 `Content-Length: 0`。这违反 HTTP 规范，GET 请求不应包含 Content-Length 头部（除非有 body）。修复方向：在 `prepare_body` 或 `prepare_content_length` 中，当 HTTP 方法为 GET（或 body 为 None）时，跳过设置 Content-Length 头部；或者在用户未显式提供 body 时不添加该头部。\n</SUMMARY>\n\n[第1轮审查意见]：\nVERDICT: REJECT\n\n理由：\n1. **未完全解决问题**: 补丁仅当 `body is None` 时跳过设置 Content-Length。但对于 GET 请求，body 通常为 None，这确实避免了发送 Content-Length。然而，问题描述的核心是“GET 请求不应自动添加 Content-Length”，而当前实现仅仅是不为 None body 的请求设置头部。如果未来有代码路径为 GET 设置了非 None body，问题仍会复现。\n\n2. **副作用风险**: 对于 body 为 None 的请求，patch 完全跳过了 Content-Length 头部设置。这可能会影响哪些依赖自动 Content-Length 传输语义的 HTTP 方法（如 POST, PUT）。尽管 RFC 7230 允许省略 Content-Length（尤其对于没有 body 的请求），但某些服务器可能依赖严格实现。这种全局性修改可能破坏那些要求 Content-Length: 0 的服务器。\n\n3. **不完整实现**: 问题提出了两种可能方案：a) 不在 GET 请求自动添加；b) 提供选项不发送。补丁只实现了方案 a 的一部分（仅针对 None body），且未实现方案 b 的选项机制。更好的做法是检查请求方法是否为 GET/HEAD/DELETE 等不应有 body 的方法。\n\n4. **代码坏味道**: 补丁在函数开头增加了一个提前返回，但未保留原有的 `'0'` 默认值逻辑。如果后续代码期望该头",
+      "output": "",
+      "ok": false,
+      "elapsed_s": 127.09589886665344,
+      "usage": {},
+      "note": "超出最大轮次(探索过多)，降级跳过",
+      "error": "MaxTurnsExceeded('Max turns (30) exceeded')"
+    },
+    {
+      "stage": "review",
+      "attempt": 2,
+      "input": "Issue:\nrequests.get is ALWAYS sending content length\nHi,\n\nIt seems like that request.get always adds 'content-length' header to the request.\nI think that the right behavior is not to add this header automatically in GET requests or add the possibility to not send it.\n\nFor example http://amazon.com returns 503 for every get request that contains 'content-length' header.\n\nThanks,\n\nOren\n\n\n\n待审查补丁（git diff）：\ndiff --git a/requests/models.py b/requests/models.py\nindex 99260453..302419d3 100644\n--- a/requests/models.py\n+++ b/requests/models.py\n@@ -386,12 +386,14 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):\n         self.body = body\n \n     def prepare_content_length(self, body):\n+        if body is None:\n+            return\n         self.headers['Content-Length'] = '0'\n         if hasattr(body, 'seek') and hasattr(body, 'tell'):\n             body.seek(0, 2)\n             self.headers['Content-Length'] = str(body.tell())\n             body.seek(0, 0)\n-        elif body is not None:\n+        else:\n             self.headers['Content-Length'] = str(len(body))\n \n     def prepare_auth(self, auth):\n\n\n请审查。",
+      "output": "VERDICT: REJECT\n\n理由：\n\n1. **正确性不足**：该补丁在 `body is None` 时跳过设置 `Content-Length`，但 `requests.get` 通常不设置 `body`，因此补丁试图消除 GET 请求的 `Content-Length`。然而，这种方法过于粗糙，没有区分方法类型（GET vs POST），且直接移除 `Content-Length` 头可能违反 HTTP 规范（某些服务器期望 `Content-Length: 0` 而非无头）。\n\n2. **副作用风险**：\n   - 对于没有 body 的 POST 请求（如 `requests.post(url, data={})`），原本会设置 `Content-Length: 0`，但按此逻辑也会被移除，可能破坏这些请求的正常行为。\n   - 某些 HTTP 客户端或服务器依赖 `Content-Length` 头来标记请求结束，移除可能导致连接挂起或超时。\n\n3. **不完整**：补丁只修改了 `prepare_content_length` 方法，但 `requests.get` 的内部调用链（如 `Session.send` 或 `PreparedRequest.prepare`）可能在其他地方强制添加 `Content-Length` 头，需要全面审查。\n\n4. **实现反模式**：补丁对 `body is None` 直接 `return`，导致整个方法提前退出，但以下代码仍在 `elif body is not None` 分支之后有回退路径（原 `else` 分支），逻辑混乱且不可维护。\n\n**具体修改建议**：\n\n- 应在 `prepare_content_length` 方法中根据 HTTP 方法和 body 是否为空来决策：如果方法是 GET（或无 body 的方法），且有证据表明不移除 `Content-Length` 导致问题，则只在明确方法为 GET 时跳过设置。\n- 更合理的实现：在 `prepare` 或上层 `Session.request` 中，当 `method` 为 GET（或 HEAD、DELETE 等无 body 方法）且 `body` 为 `None` 时，移除已被设置的 `Content-Length` 头。同时确保不影响其他方法。\n- 检查是否有更优雅的方式（如 `allow_content_length_override` 参数），以尊重用户对 HTTP 头的精确控制。",
+      "ok": true,
+      "elapsed_s": 5.1356542110443115,
+      "usage": {},
+      "note": "成功",
+      "error": ""
+    },
+    {
+      "stage": "code",
+      "attempt": 3,
+      "input": "Issue:\nrequests.get is ALWAYS sending content length\nHi,\n\nIt seems like that request.get always adds 'content-length' header to the request.\nI think that the right behavior is not to add this header automatically in GET requests or add the possibility to not send it.\n\nFor example http://amazon.com returns 503 for every get request that contains 'content-length' header.\n\nThanks,\n\nOren\n\n\n\nExplorer 定位结论：\n现在我已经定位到了。让我确认一下 `prepare_content_length` 方法。\n\n<LOCATIONS>\n- `requests/models.py:361-367` (`prepare_content_length` 方法) —— 该方法无条件为所有请求设置 `Content-Length` 头部，包括 GET 请求。对于 body 为 None 的请求，它设置 `Content-Length: 0`。\n- `requests/models.py:355-358` (`prepare_body` 方法中调用 `prepare_content_length` 的地方) —— 当 body 不为 stream 时，无条件调用 `prepare_content_length(body)`，没有判断 HTTP 方法是否为 GET。\n- `requests/adapters.py:157` —— 发送逻辑中通过 `chunked = not (request.body is None or 'Content-Length' in request.headers)` 判断是否分块，与 Content-Length 的设置有联动关系。\n\n</LOCATIONS>\n<SUMMARY>\nBug 根因在于 `PreparedRequest.prepare_content_length()` 方法（`requests/models.py` 第 361-367 行）无条件地为所有请求设置 `Content-Length` 头部，包括 GET 请求。当 body 为 None 时，它会设置 `Content-Length: 0`。这违反 HTTP 规范，GET 请求不应包含 Content-Length 头部（除非有 body）。修复方向：在 `prepare_body` 或 `prepare_content_length` 中，当 HTTP 方法为 GET（或 body 为 None）时，跳过设置 Content-Length 头部；或者在用户未显式提供 body 时不添加该头部。\n</SUMMARY>\n\n[第2轮审查意见]：\nVERDICT: REJECT\n\n理由：\n\n1. **正确性不足**：该补丁在 `body is None` 时跳过设置 `Content-Length`，但 `requests.get` 通常不设置 `body`，因此补丁试图消除 GET 请求的 `Content-Length`。然而，这种方法过于粗糙，没有区分方法类型（GET vs POST），且直接移除 `Content-Length` 头可能违反 HTTP 规范（某些服务器期望 `Content-Length: 0` 而非无头）。\n\n2. **副作用风险**：\n   - 对于没有 body 的 POST 请求（如 `requests.post(url, data={})`），原本会设置 `Content-Length: 0`，但按此逻辑也会被移除，可能破坏这些请求的正常行为。\n   - 某些 HTTP 客户端或服务器依赖 `Content-Length` 头来标记请求结束，移除可能导致连接挂起或超时。\n\n3. **不完整**：补丁只修改了 `prepare_content_length` 方法，但 `requests.get` 的内部调用链（如 `Session.send` 或 `PreparedRequest.prepare`）可能在其他地方强制添加 `Content-Length` 头，需要全面审查。\n\n4. **实现反模式**：补丁对 `body is None` 直接 `return`，导致整个方法提前退出，但以下代码仍在 `elif body is ",
+      "output": "",
+      "ok": false,
+      "elapsed_s": 203.82406330108643,
+      "usage": {},
+      "note": "超出最大轮次(探索过多)，降级跳过",
+      "error": "MaxTurnsExceeded('Max turns (30) exceeded')"
+    },
+    {
+      "stage": "review",
+      "attempt": 3,
+      "input": "Issue:\nrequests.get is ALWAYS sending content length\nHi,\n\nIt seems like that request.get always adds 'content-length' header to the request.\nI think that the right behavior is not to add this header automatically in GET requests or add the possibility to not send it.\n\nFor example http://amazon.com returns 503 for every get request that contains 'content-length' header.\n\nThanks,\n\nOren\n\n\n\n待审查补丁（git diff）：\ndiff --git a/requests/models.py b/requests/models.py\nindex 99260453..95aa8907 100644\n--- a/requests/models.py\n+++ b/requests/models.py\n@@ -386,12 +386,14 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):\n         self.body = body\n \n     def prepare_content_length(self, body):\n+        if body is None or len(body) == 0:\n+            return\n         self.headers['Content-Length'] = '0'\n         if hasattr(body, 'seek') and hasattr(body, 'tell'):\n             body.seek(0, 2)\n             self.headers['Content-Length'] = str(body.tell())\n             body.seek(0, 0)\n-        elif body is not None:\n+        else:\n             self.headers['Content-Length'] = str(len(body))\n \n     def prepare_auth(self, auth):\n\n\n请审查。",
+      "output": "VERDICT: REJECT\n\n理由：\n1. **逻辑错误**：虽然移除了 body 为 None 或空时的 Content-Length 设置，但改动过于保守，且存在逻辑漏洞。当 body 为 None 或空时，会跳过整个函数，但后续的 `elif body is not None` 改成了 `else`，这意味着当 body 为空字符串（`len(body)==0`）且不是 file-like 对象时，会走到 `else` 分支，错误地设置 `Content-Length: '0'`。实际上对于 GET 请求，body 通常为 None，但空 body 的处理仍不一致。\n\n2. **不完整**：该补丁只处理了 body 为 None 或空的情况，但 issue 的诉求是“GET 请求不应自动添加 Content-Length”。更根本的问题是：对于 GET 请求，即使有 body（虽然不规范），也不应强制设置 Content-Length。当前补丁并未区分请求方法。\n\n3. **引入回归风险**：原有的逻辑中，当 body 为 None 且非 file-like 时，会设置 `Content-Length: '0'`。许多旧代码或测试可能依赖这一行为（比如某些服务端要求所有请求都有 Content-Length）。完全删除这个设置可能破坏现有兼容性。\n\n**建议修改方案**：\n```python\ndef prepare_content_length(self, body):\n    # HEAD and GET requests should not include Content-Length per HTTP spec\n    if self.method in ('GET', 'HEAD'):\n        return\n    if hasattr(body, 'seek') and hasattr(body, 'tell'):\n        body.seek(0, 2)\n        self.headers['Content-Length'] = str(body.tell())\n        body.seek(0, 0)\n    elif body is not None:\n        self.headers['Content-Length'] = str(len(body))\n    else:\n        self.headers['Content-Length'] = '0'\n```\n这样：\n- 对 GET/HEAD 请求完全跳过 Content-Length 设置（符合 RFC 7230）\n- 对其他请求保留原有行为（向后兼容）\n- 逻辑清晰，无冗余条件",
+      "ok": true,
+      "elapsed_s": 4.866921901702881,
+      "usage": {},
+      "note": "成功",
+      "error": ""
+    },
+    {
+      "stage": "orchestrator",
+      "attempt": 1,
+      "input": "",
+      "output": "",
+      "ok": true,
+      "elapsed_s": 0.0,
+      "usage": {},
+      "note": "审查未通过(末次=REJECT)，已用尽3次重试，输出当前最优补丁",
+      "error": ""
+    },
+    {
+      "stage": "test",
+      "attempt": 1,
+      "input": "Issue:\nrequests.get is ALWAYS sending content length\nHi,\n\nIt seems like that request.get always adds 'content-length' header to the request.\nI think that the right behavior is not to add this header automatically in GET requests or add the possibility to not send it.\n\nFor example http://amazon.com returns 503 for every get request that contains 'content-length' header.\n\nThanks,\n\nOren\n\n\n\n必须由修复后通过的测试（FAIL_TO_PASS）：test_requests.py::RequestsTestCase::test_no_content_length\n\n请运行并判定是否 resolved。",
+      "output": "本地环境缺少 pytest 模块，无法运行测试。\n\n**RESOLVED: NO**\n\n本地无法运行（`No module named pytest`），因此无法判定该测试是否通过。权威判分以 Docker 沙盒为准。",
+      "ok": true,
+      "elapsed_s": 4.9868786334991455,
+      "usage": {},
+      "note": "成功",
+      "error": ""
+    }
+  ],
+  "final_patch": "diff --git a/requests/models.py b/requests/models.py\nindex 99260453..95aa8907 100644\n--- a/requests/models.py\n+++ b/requests/models.py\n@@ -386,12 +386,14 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):\n         self.body = body\n \n     def prepare_content_length(self, body):\n+        if body is None or len(body) == 0:\n+            return\n         self.headers['Content-Length'] = '0'\n         if hasattr(body, 'seek') and hasattr(body, 'tell'):\n             body.seek(0, 2)\n             self.headers['Content-Length'] = str(body.tell())\n             body.seek(0, 0)\n-        elif body is not None:\n+        else:\n             self.headers['Content-Length'] = str(len(body))\n \n     def prepare_auth(self, auth):\n",
+  "resolved": false,
+  "started_at": 1783094702.5850666
+}

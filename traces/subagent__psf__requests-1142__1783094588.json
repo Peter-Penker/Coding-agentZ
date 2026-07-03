@@ -1,0 +1,31 @@
+{
+  "instance_id": "psf__requests-1142",
+  "system": "subagent",
+  "steps": [
+    {
+      "stage": "explore",
+      "attempt": 1,
+      "input": "Issue:\nrequests.get is ALWAYS sending content length\nHi,\n\nIt seems like that request.get always adds 'content-length' header to the request.\nI think that the right behavior is not to add this header automatically in GET requests or add the possibility to not send it.\n\nFor example http://amazon.com returns 503 for every get request that contains 'content-length' header.\n\nThanks,\n\nOren\n\n\n\n请在仓库中定位与该 issue 相关的代码。",
+      "output": "",
+      "ok": false,
+      "elapsed_s": 28.06562328338623,
+      "usage": {},
+      "note": "阶段异常，降级跳过",
+      "error": "ModelBehaviorError('Tool bash not found in agent Explorer')"
+    },
+    {
+      "stage": "orchestrator",
+      "attempt": 1,
+      "input": "",
+      "output": "",
+      "ok": true,
+      "elapsed_s": 0.0,
+      "usage": {},
+      "note": "Explorer 失败/超时，流水线终止（降级）",
+      "error": ""
+    }
+  ],
+  "final_patch": "",
+  "resolved": false,
+  "started_at": 1783094588.41651
+}

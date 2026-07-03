@@ -1,0 +1,19 @@
+# 绝对不能上传（密钥 / 本地配置）
+.env
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# 大体积 / 可重生产物（不入库）
+# 克隆的被测代码库（数 GB）
+repos/
+# SWE-bench Docker 判分日志/镜像（巨大）
+results/logs/
+# 8MB 数据集 dump，可由 eval 重新生成
+results/swebench_verified_test.json
+*.log
+
+# 保留作为证据的小文件：results/*.diff、results/preds__*.jsonl、
+# results/RESULTS_TEMPLATE.md、traces/*.json 都会被上传。
